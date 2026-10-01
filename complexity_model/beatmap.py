@@ -105,7 +105,11 @@ def _load_v4(archive, files, info, characteristic, wanted) -> ParsedDifficulty:
         filename = beatmap["beatmapDataFilename"]
         data = _read_json(archive, files.get(filename.lower(), filename))
         njs = float(beatmap.get("noteJumpMovementSpeed", 0.0))
-        return _from_v4(data, audio, characteristic, wanted, bpm, njs)
+        if "colorNotesData" in data:
+            return _from_v4(data, audio, characteristic, wanted, bpm, njs)
+        if "_notes" in data:
+            return _from_v2(data, characteristic, wanted, bpm, njs)
+        return _from_v3(data, characteristic, wanted, bpm, njs)
     raise BeatmapError(f"{characteristic} {wanted} not in this map")
 
 
