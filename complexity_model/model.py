@@ -7,7 +7,7 @@ import numpy as np
 import onnxruntime as ort
 
 from complexity_model.beatmap import ParsedDifficulty
-from complexity_model.encoding import PREDICTION, encode_map, segments
+from complexity_model.encoding import encode_map, segments
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
 MODEL_NAME = os.environ.get("COMPLEXITY_MODEL_FILE", "note-acc-beatleader.onnx")
@@ -45,6 +45,6 @@ class NoteAccuracyModel:
         if batches.shape[0] == 0:
             return NotePrediction([], [], encoded.shape[0])
         output = self._session.run([OUTPUT_NAME], {INPUT_NAME: batches})[0]
-        flat = np.asarray(output, dtype=np.float32).reshape(-1, PREDICTION)
-        accuracies = [float(max(0.0, value)) for value in flat.reshape(-1)]
-        return NotePrediction(accuracies, times[:len(accuracies)], encoded.shape[0])
+        flat = np.asarray(output, dtype=np.float32).reshape(-1)[:encoded.shape[0]]
+        accuracies = [float(max(0.0, value)) for value in flat]
+        return NotePrediction(accuracies, times, encoded.shape[0])

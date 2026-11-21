@@ -12,8 +12,8 @@ from complexity_model.beatmap import BeatmapError, load_difficulty
 from complexity_model.model import NoteAccuracyModel
 
 DIFFICULTY_BY_NUMBER = {"1": "Easy", "3": "Normal", "5": "Hard", "7": "Expert", "9": "ExpertPlus"}
-STEEPEST_MEAN_SLOPE = 18.052
-STEEPEST_WORST_SLOPE = 4.473
+STEEPEST_MEAN_SLOPE = 22.487
+STEEPEST_WORST_SLOPE = 0.0
 WORST_SHARE = 0.05
 RATING_TOLERANCE = 0.02
 

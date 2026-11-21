@@ -22,6 +22,13 @@ DIFFICULTY_NAMES = {
 }
 
 
+NORMAL = 0
+ARC_HEAD = 1
+ARC_TAIL = 2
+CHAIN_HEAD = 3
+COMBINED = -1
+
+
 class BeatmapError(ValueError):
     pass
 
@@ -35,6 +42,31 @@ class Note:
     direction: int
     angle_offset: int
     njs: float
+    kind: int = NORMAL
+
+
+@dataclass(frozen=True)
+class Links:
+    arc_heads: frozenset = frozenset()
+    arc_tails: frozenset = frozenset()
+    chain_heads: frozenset = frozenset()
+
+    def kind(self, beat: float, x: int, y: int, color: int) -> int:
+        key = _link(beat, x, y, color)
+        chain_head = key in self.chain_heads
+        arc_head = key in self.arc_heads
+        arc_tail = key in self.arc_tails
+        if chain_head + arc_head + arc_tail > 1:
+            return COMBINED
+        if chain_head:
+            return CHAIN_HEAD
+        if arc_head:
+            return ARC_HEAD
+        return ARC_TAIL if arc_tail else NORMAL
+
+
+def _link(beat, x, y, color) -> tuple:
+    return float(np.float32(beat)), int(x), int(y), int(color)
 
 
 @dataclass(frozen=True)
@@ -120,7 +152,13 @@ def _from_v2(data, characteristic, wanted, bpm, njs) -> ParsedDifficulty:
             continue
         raw.append((float(note.get("_time", 0.0)), int(note.get("_lineIndex", 0)), int(note.get("_lineLayer", 0)),
                     int(note["_type"]), int(note.get("_cutDirection", 0)), 0))
-    return _finish(raw, [], [], characteristic, wanted, "2", bpm, njs)
+    arcs = data.get("_sliders", [])
+    links = Links(
+        frozenset(_link(a.get("_headTime", 0.0), a.get("_headLineIndex", 0), a.get("_headLineLayer", 0), 0)
+                  for a in arcs),
+        frozenset(_link(a.get("_tailTime", 0.0), a.get("_tailLineIndex", 0), a.get("_tailLineLayer", 0), 0)
+                  for a in arcs))
+    return _finish(raw, links, [], [], characteristic, wanted, "2", bpm, njs)
 
 
 def _from_v3(data, characteristic, wanted, bpm, njs) -> ParsedDifficulty:
@@ -130,7 +168,13 @@ def _from_v3(data, characteristic, wanted, bpm, njs) -> ParsedDifficulty:
                    if float(e.get("m", 0.0)) > 0]
     njs_events = [(float(e["b"]), float(e.get("d", 0.0)), int(e.get("p", 0)), int(e.get("e", -1)))
                   for e in data.get("njsEvents", [])]
-    return _finish(raw, bpm_changes, njs_events, characteristic, wanted, "3", bpm, njs)
+    arcs = data.get("sliders", [])
+    links = Links(
+        frozenset(_link(a.get("b", 0.0), a.get("x", 0), a.get("y", 0), a.get("c", 0)) for a in arcs),
+        frozenset(_link(a.get("tb", 0.0), a.get("tx", 0), a.get("ty", 0), a.get("c", 0)) for a in arcs),
+        frozenset(_link(c.get("b", 0.0), c.get("x", 0), c.get("y", 0), c.get("c", 0))
+                  for c in data.get("burstSliders", [])))
+    return _finish(raw, links, bpm_changes, njs_events, characteristic, wanted, "3", bpm, njs)
 
 
 def _from_v4(data, audio, characteristic, wanted, bpm, njs) -> ParsedDifficulty:
@@ -155,10 +199,24 @@ def _from_v4(data, audio, characteristic, wanted, bpm, njs) -> ParsedDifficulty:
         fields = event_data[index] if index < len(event_data) else {}
         njs_events.append((float(event.get("b", 0.0)), float(fields.get("d", 0.0)), int(fields.get("p", 0)),
                            int(fields.get("e", -1))))
-    return _finish(raw, bpm_changes, njs_events, characteristic, wanted, "4", bpm, njs)
+
+    def fields_at(index) -> dict:
+        return note_data[int(index)] if 0 <= int(index) < len(note_data) else {}
+
+    arc_heads, arc_tails = set(), set()
+    for arc in data.get("arcs", []):
+        head, tail = fields_at(arc.get("hi", 0)), fields_at(arc.get("ti", 0))
+        arc_heads.add(_link(arc.get("hb", 0.0), head.get("x", 0), head.get("y", 0), head.get("c", 0)))
+        arc_tails.add(_link(arc.get("tb", 0.0), tail.get("x", 0), tail.get("y", 0), head.get("c", 0)))
+    chain_heads = set()
+    for chain in data.get("chains", []):
+        head = fields_at(chain.get("i", 0))
+        chain_heads.add(_link(chain.get("hb", 0.0), head.get("x", 0), head.get("y", 0), head.get("c", 0)))
+    links = Links(frozenset(arc_heads), frozenset(arc_tails), frozenset(chain_heads))
+    return _finish(raw, links, bpm_changes, njs_events, characteristic, wanted, "4", bpm, njs)
 
 
-def _finish(raw, bpm_changes, njs_events, characteristic, wanted, version, bpm, njs) -> ParsedDifficulty:
+def _finish(raw, links, bpm_changes, njs_events, characteristic, wanted, version, bpm, njs) -> ParsedDifficulty:
     timescale = Timescale(bpm, bpm_changes)
     resolved = []
     previous_delta = None
@@ -171,5 +229,6 @@ def _finish(raw, bpm_changes, njs_events, characteristic, wanted, version, bpm, 
     notes = []
     for beat, x, y, color, direction, angle in raw:
         seconds = float(np.float32(timescale.to_seconds(beat)))
-        notes.append(Note(seconds, x, y, color, direction, angle, float(np.float32(variable.at(seconds)))))
+        notes.append(Note(seconds, x, y, color, direction, angle, float(np.float32(variable.at(seconds))),
+                          links.kind(beat, x, y, color)))
     return ParsedDifficulty(characteristic, wanted, version, bpm, njs, notes)

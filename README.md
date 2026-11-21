@@ -2,7 +2,7 @@
 
 The service behind AccSaber's complexity script. It takes a Beat Saber map, runs a per-note accuracy model over it and hands back one predicted accuracy per note. The backend turns that list into a complexity. This repo owns the model and nothing else.
 
-The model in `models/` is BeatLeader's shipped network, `model_sleep_bl.onnx` from their MIT licensed [RatingAPI](https://github.com/BeatLeader/RatingAPI), pinned here as `note-acc-beatleader.onnx` with the licence next to it. The map parsing and the note encoding are a port of what feeds that network on their side, and `scripts/validate_against_stage.py` checks the port against their live output note for note. Pinning the weights is the point. Their service gets retrained without notice, and a number that moves under a map after it is ranked is the problem this replaces.
+The model in `models/` is BeatLeader's v4.1 network, `model_sleep_bl.onnx` from their MIT licensed [RatingAPI](https://github.com/BeatLeader/RatingAPI) as released on 5 November 2026 (the file from commit `997b38e9`), pinned here as `note-acc-beatleader.onnx` with the licence next to it. The map parsing and the note encoding are a port of what feeds that network on their side, and `scripts/validate_against_stage.py` checks the port against their live output note for note. Pinning the weights is the point. Their service gets retrained without notice, and a number that moves under a map after it is ranked is the problem this replaces.
 
 ## Running it
 
@@ -48,7 +48,7 @@ uv run python scripts/predict.py path/to/map.zip ExpertPlus
 
 ## What the model sees
 
-Every colour note becomes 49 numbers: its column and row and cut direction, one-hot and split by colour, the time since the previous note of each colour on two scales, and NJS over 30. The network reads 32 notes at a time, 12 before, 8 to predict and 12 after, and predicts the 8 in the middle. The last few notes of a map that do not fill a block of 8 get no prediction. Bombs, walls, arcs and chain links are invisible to it, and chain heads count as notes. Variable NJS and BPM changes are applied the same way the BeatLeader parser applies them.
+Every colour note becomes 53 numbers: its column and row and cut direction, one-hot and split by colour, the time since the previous note of each colour on two scales, NJS over 30, and four slots for the kind of note, normal, arc head, arc tail or chain head. A note that is two of those at once gets none of the four. The network reads 32 notes at a time, 12 before, 8 to predict and 12 after, and predicts the 8 in the middle. The last window is padded with empty notes, and every note of the map gets a prediction. Bombs, walls and chain links are invisible to it, and an arc only shows up through the notes at its two ends. Variable NJS and BPM changes are applied the same way the BeatLeader parser applies them.
 
 ## Checking the port
 
@@ -57,7 +57,7 @@ uv run --group dev pytest
 uv run python scripts/validate_against_stage.py <folder of cached stage responses> [limit]
 ```
 
-The second one downloads each map from BeatSaver into `.cache/maps`, runs it through the service code and compares every predicted note against what BeatLeader's stage service answered for the same map. Most maps match to a few millionths. A handful differ by up to a few hundredths on a few notes, because BeatLeader's parser does its beat to second maths in single precision and its live service applies old style v2 BPM change entries that its published source ignores. Those are reported as tolerated, and the script only fails a map when the difference would move the complexity by more than 0.02, worked out with the steepest category slopes.
+The second one downloads each map from BeatSaver into `.cache/maps`, runs it through the service code and compares every predicted note against what BeatLeader's stage service answered for the same map. Most maps match to a few millionths. `complexity_model/timescale.py` does its beat to second maths in single precision because BeatLeader's parser does, and v4.1 is sensitive enough that double precision moved a few notes by up to 0.05 on nine old format maps. What is left is four maps where their live service applies old style v2 BPM change entries that its published source ignores. Those are reported as tolerated, and the script only fails a map when the difference would move the complexity by more than 0.02, worked out with the steepest category slopes. The last full run compared 555 ranked difficulties with no failures, and the largest effect was 0.001 complexity.
 
 ## How it ships
 
@@ -67,4 +67,4 @@ The workflow needs the same secrets the backend uses: `COOLIFY_URL`, `COOLIFY_TO
 
 ## Training
 
-`training/` is where our own model goes once there is one. The service loads whatever `COMPLEXITY_MODEL_FILE` points at inside `models/`, and the only contract is the network's shape, `input_1` of `[batch, 32, 49]` in and `time_distributed_2` of `[batch, 8, 1]` out, both float32. Anything that keeps that shape drops in without touching the rest, and the encoding in `complexity_model/encoding.py` is there to reuse for the training side too.
+`training/` is where our own model goes once there is one. The service loads whatever `COMPLEXITY_MODEL_FILE` points at inside `models/`, and the only contract is the network's shape, `input_1` of `[batch, 32, 53]` in and `time_distributed_2` of `[batch, 8, 1]` out, both float32. Anything that keeps that shape drops in without touching the rest, and the encoding in `complexity_model/encoding.py` is there to reuse for the training side too.
