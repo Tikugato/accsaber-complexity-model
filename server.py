@@ -48,4 +48,9 @@ async def note_accuracies(
         "resetShare": shares.reset_share,
         "dotShare": shares.dot_share,
         "bottomUpShare": shares.bottom_up_share,
+        "crossoverShare": shares.crossover_share,
+        "topRowShare": shares.top_row_share,
+        "diagonalShare": shares.diagonal_share,
+        "verticalStackShare": shares.vertical_stack_share,
+        "outerShare": shares.outer_share,
     }

@@ -46,6 +46,20 @@ def test_up_swings_above_the_bottom_row_do_not_count():
     assert swing_shares(notes).bottom_up_share == 0.0
 
 
+def test_position_and_stack_shares():
+    notes = [
+        note(0.0, 0, 1, x=0, y=0), note(0.0, 0, 1, x=0, y=1),
+        note(1.0, 1, 4, x=1, y=2), note(2.0, 0, 6, x=3, y=0),
+        note(3.0, 1, 1, x=2, y=0), note(3.0, 1, 1, x=3, y=0),
+    ]
+    shares = swing_shares(notes)
+    assert shares.vertical_stack_share == 2 / 6
+    assert shares.crossover_share == 2 / 6
+    assert shares.top_row_share == 1 / 6
+    assert shares.diagonal_share == 2 / 6
+    assert shares.outer_share == 4 / 6
+
+
 def test_empty_map():
     shares = swing_shares([])
     assert shares.reset_share == 0.0 and shares.dot_share == 0.0 and shares.pairs == 0
